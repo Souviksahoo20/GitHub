@@ -1,101 +1,128 @@
-GitHub Activity Generator [![Gitter](https://badges.gitter.im/github-activity-generator/community.svg)](https://gitter.im/github-activity-generator/community?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge) [![build](https://github.com/Shpota/github-activity-generator/workflows/build/badge.svg)](https://github.com/Shpota/github-activity-generator/actions?query=workflow%3Abuild)
-=========================
-
-A script that helps you *instantly* generate a beautiful GitHub Contributions Graph
-for the last year.
-
-## ⚠ Disclaimer
-
-This script is for educational purposes and demonstrating GitHub mechanics. It should not be used to misrepresent professional contributions or coding activity.
-
-## Check my other projects
-
-I created this project more than five years ago. Since then, I have built several **much more valuable
-tools** which I encourage you to check:
-
-- [sol4k](https://github.com/sol4k/sol4k) - Kotlin, JVM, and Android client for Solana
-- [podil.js](https://github.com/podiljs/podil) - Lightweight and secure database schema migration tool
-- [goxygen](https://github.com/Shpota/goxygen) - Web project generator
-- [zeit](https://github.com/Shpota/zeit) - A Fitbit clock face for learners of the German language
+#!/usr/bin/env python
+import argparse
+import os
+from datetime import datetime
+from datetime import timedelta
+from random import randint
+from subprocess import Popen
+import sys
 
 
-## What it looks like
+def main(def_args=sys.argv[1:]):
+    args = arguments(def_args)
+    curr_date = datetime.now()
+    directory = 'repository-' + curr_date.strftime('%Y-%m-%d-%H-%M-%S')
+    repository = args.repository
+    user_name = args.user_name
+    user_email = args.user_email
+    if repository is not None:
+        start = repository.rfind('/') + 1
+        end = repository.rfind('.')
+        directory = repository[start:end]
+    no_weekends = args.no_weekends
+    frequency = args.frequency
+    days_before = args.days_before
+    if days_before < 0:
+        sys.exit('days_before must not be negative')
+    days_after = args.days_after
+    if days_after < 0:
+        sys.exit('days_after must not be negative')
+    os.mkdir(directory)
+    os.chdir(directory)
+    run(['git', 'init', '-b', 'main'])
 
-### Before :neutral_face: :no_mouth: :unamused: 
-![Before](before.png)
-### After :muscle: :relieved: :heart: :sunglasses: :metal: :horse: :wink: :fire: :dancer: :santa: :fireworks: :cherries: :tada:
-![After](after.png)
+    if user_name is not None:
+        run(['git', 'config', 'user.name', user_name])
 
-## How to use
-1. Create an empty GitHub repository. Do not initialize it.
-2. Download [the contribute.py script](https://github.com/Shpota/github-activity-generator/archive/master.zip) 
-and execute it passing the link on the created repository
-```sh
-python contribute.py --repository=git@github.com:user/repo.git
-```
-Now you have a repository with lots of changes in your GitHub account.
-Note: it takes several minutes for GitHub to reindex your activity.
+    if user_email is not None:
+        run(['git', 'config', 'user.email', user_email])
 
-## How it works
-The script initializes an empty git repository, creates a text file and starts 
-generating changes to the file for every day within the last year (0-20 commits 
-per day). Once the commits are generated it links the created repository with
-the remote repository and pushes the changes.
+    start_date = curr_date.replace(hour=20, minute=0) - timedelta(days_before)
+    for day in (start_date + timedelta(n) for n
+                in range(days_before + days_after)):
+        if (not no_weekends or day.weekday() < 5) \
+                and randint(0, 100) < frequency:
+            for commit_time in (day + timedelta(minutes=m)
+                                for m in range(contributions_per_day(args))):
+                contribute(commit_time)
 
-## Customizations
-You can customize how often to commit and how many commits a day to make, etc.
+    if repository is not None:
+        run(['git', 'remote', 'add', 'origin', repository])
+        run(['git', 'branch', '-M', 'main'])
+        run(['git', 'push', '-u', 'origin', 'main'])
 
-For instance, with the following command, the script will make from 1 to 12 
-commits a day. It will commit 60% days a year.
-```sh
-python contribute.py --max_commits=12 --frequency=60 --repository=git@github.com:user/repo.git
-```
-Use `--no_weekends` option if you don't want to commit on weekends
-```sh
-python contribute.py --no_weekends
-```
-If you do not set the `--repository` argument the script won't push the changes. 
-This way you can import the generated repository yourself.
+    print('\nRepository generation ' +
+          '\x1b[6;30;42mcompleted successfully\x1b[0m!')
 
-Use `--days_before` and `--days_after` to specify how many days before the current
-date the script should start committing, and how many days after the current date it
-will keep committing.
 
-```sh
-python contribute.py --days_before=10 --days_after=15
-```
+def contribute(date):
+    with open(os.path.join(os.getcwd(), 'README.md'), 'a') as file:
+        file.write(message(date) + '\n\n')
+    run(['git', 'add', '.'])
+    run(['git', 'commit', '-m', '"%s"' % message(date),
+         '--date', date.strftime('"%Y-%m-%d %H:%M:%S"')])
 
-Run `python contribute.py --help` to get help.
 
-## System requirements
-To be able to execute the script you need to have Python and Git installed.
+def run(commands):
+    Popen(commands).wait()
 
-## Troubleshooting
 
-#### I performed the script but my GitHub activity is still the same.
-It might take several minutes for GitHub to reindex your activity. Check
-if the repository has new commits and wait a couple of minutes.
-#### The changes are still not reflected after some time.
-Are you using a private repository? If so, enable showing private contributions
-[following this guide](https://help.github.com/en/articles/publicizing-or-hiding-your-private-contributions-on-your-profile).
+def message(date):
+    return date.strftime('Contribution: %Y-%m-%d %H:%M')
 
-#### Still no luck
-Make sure the email address you have in GitHub is the same as you have in
-your local settings. GitHub counts contributions only when they are made 
-using the corresponding email.
 
-Check your local email settings with:
-```
-git config --get user.email
-```
-If it doesn't match with the one from GitHub reset it with
-```
-git config --global user.email "user@example.com"
-```
-Create a new repository and rerun the script.
+def contributions_per_day(args):
+    max_c = args.max_commits
+    if max_c > 20:
+        max_c = 20
+    if max_c < 1:
+        max_c = 1
+    return randint(1, max_c)
 
-#### There are errors in the logs of the script.
-Maybe you tried to use an existing repository. If so, make sure you are using
-a new one which is *not initialized*.
 
-**If none of the options helped, open an issue and I will fix it as soon as possible.**
+def arguments(argsval):
+    parser = argparse.ArgumentParser()
+    parser.add_argument('-nw', '--no_weekends',
+                        required=False, action='store_true', default=False,
+                        help="""do not commit on weekends""")
+    parser.add_argument('-mc', '--max_commits', type=int, default=10,
+                        required=False, help="""Defines the maximum amount of
+                        commits a day the script can make. Accepts a number
+                        from 1 to 20. If N is specified the script commits
+                        from 1 to N times a day. The exact number of commits
+                        is defined randomly for each day. The default value
+                        is 10.""")
+    parser.add_argument('-fr', '--frequency', type=int, default=80,
+                        required=False, help="""Percentage of days when the
+                        script performs commits. If N is specified, the script
+                        will commit N%% of days in a year. The default value
+                        is 80.""")
+    parser.add_argument('-r', '--repository', type=str, required=False,
+                        help="""A link on an empty non-initialized remote git
+                        repository. If specified, the script pushes the changes
+                        to the repository. The link is accepted in SSH or HTTPS
+                        format. For example: git@github.com:user/repo.git or
+                        https://github.com/user/repo.git""")
+    parser.add_argument('-un', '--user_name', type=str, required=False,
+                        help="""Overrides user.name git config.
+                        If not specified, the global config is used.""")
+    parser.add_argument('-ue', '--user_email', type=str, required=False,
+                        help="""Overrides user.email git config.
+                        If not specified, the global config is used.""")
+    parser.add_argument('-db', '--days_before', type=int, default=365,
+                        required=False, help="""Specifies the number of days
+                        before the current date when the script will start
+                        adding commits. For example: if it is set to 30 the
+                        first commit date will be the current date minus 30
+                        days.""")
+    parser.add_argument('-da', '--days_after', type=int, default=0,
+                        required=False, help="""Specifies the number of days
+                        after the current date until which the script will be
+                        adding commits. For example: if it is set to 30 the
+                        last commit will be on a future date which is the
+                        current date plus 30 days.""")
+    return parser.parse_args(argsval)
+
+
+if __name__ == "__main__":
+    main()
